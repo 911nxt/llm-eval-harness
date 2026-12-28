@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>llm-eval-harness · Leaderboard &amp; Regression Gate</title>
+  <style>
+    :root {
+      --bg:#070b12; --card:#10192b; --elev:#0c1320; --border:#1f304a;
+      --text:#e6edf7; --muted:#8fa2bd; --dim:#5f7491;
+      --green:#34d399; --cyan:#38bdf8; --violet:#a78bfa; --red:#f87171;
+    }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body {
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+      background:
+        radial-gradient(880px 400px at 10% -5%, rgba(56,189,248,0.11), transparent 60%),
+        radial-gradient(760px 380px at 90% -6%, rgba(167,139,250,0.10), transparent 60%),
+        var(--bg);
+      color:var(--text); min-height:100vh; line-height:1.5;
+    }
+    .wrap { max-width:1320px; margin:0 auto; padding:24px 24px 52px; }
+    header {
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+      gap:14px; border-bottom:1px solid var(--border); padding-bottom:18px; margin-bottom:22px;
+    }
+    .brand { display:flex; align-items:center; gap:13px; }
+    .logo {
+      width:40px; height:40px; border-radius:10px; display:grid; place-items:center;
+      font-family:ui-monospace,monospace; font-weight:800; color:var(--cyan);
+      background:linear-gradient(135deg, rgba(56,189,248,0.2), rgba(167,139,250,0.2));
+      border:1px solid rgba(56,189,248,0.4);
+    }
+    h1 { font-size:1.22rem; letter-spacing:-0.02em; }
+    .sub { font-size:0.8rem; color:var(--muted); }
+    .actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    button, select, input {
+      font-family:inherit; background:var(--elev); color:var(--text);
+      border:1px solid var(--border); border-radius:9px; padding:8px 12px; font-size:0.82rem;
+    }
+    button { cursor:pointer; font-weight:600; transition:background 0.15s; }
+    button:hover { background:#16233a; }
+    button.primary {
+      background:linear-gradient(135deg,#0284c7,#7c3aed); border-color:rgba(56,189,248,0.45);
+      color:#fff;
+    }
+    button.primary:disabled { opacity:0.55; cursor:not-allowed; }
+    .grid-3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin-bottom:18px; }
+    .grid-2 { display:grid; grid-template-columns:1.3fr 0.7fr; gap:16px; margin-bottom:18px; }
+    @media (max-width:1024px) { .grid-3, .grid-2 { grid-template-columns:1fr; } }
+    .card {
+      background:var(--card); border:1px solid var(--border); border-radius:13px;
+      padding:17px 19px; margin-bottom:18px;
+    }
+    .card h2 { font-size:0.95rem; margin-bottom:4px; }
+    .card p.desc { font-size:0.79rem; color:var(--muted); margin-bottom:13px; }
+    table { width:100%; border-collapse:collapse; font-size:0.81rem; }
+    th {
+      text-align:left; padding:9px 11px; color:var(--muted); font-size:0.71rem;
+      text-transform:uppercase; letter-spacing:0.05em; border-bottom:1px solid var(--border);
+    }
+    td { padding:9px 11px; border-bottom:1px solid rgba(31,48,74,0.55); vertical-align:top; }
+    tr:last-child td { border-bottom:none; }
+    .mono { font-family:ui-monospace,monospace; }
+    .badge {
+      display:inline-block; padding:2px 8px; border-radius:6px; font-size:0.71rem;
+      font-weight:700; font-family:ui-monospace,monospace;
+    }
+    .pass { color:var(--green); background:rgba(52,211,153,0.14); }
+    .fail { color:var(--red); background:rgba(248,113,113,0.14); }
+    .tag {
+      background:var(--elev); border:1px solid var(--border); border-radius:6px;
+      padding:2px 7px; font-size:0.71rem; color:#cbd5e1;
+    }
+    .gate-box {
+      padding:12px 14px; border-radius:10px; border:1px solid var(--border);
+      background:var(--elev); font-size:0.82rem; margin-top:12px;
+    }
+    .gate-box.pass { border-color:rgba(52,211,153,0.45); background:rgba(52,211,153,0.08); }
+    .gate-box.fail { border-color:rgba(248,113,113,0.45); background:rgba(248,113,113,0.08); }
+    .scroll { overflow-x:auto; }
+    .filters { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; align-items:center; }
+    .empty { text-align:center; color:var(--dim); padding:26px 12px; font-size:0.83rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">EH</div>
+        <div>
+          <h1>llm-eval-harness</h1>
+          <p class="sub">Multi-model evaluation leaderboard, composable scorers &amp; CI regression gate</p>
+        </div>
+      </div>
+      <div class="actions">
+        <select id="runSelect" aria-label="Select run"></select>
+        <button id="runEvalBtn" class="primary" type="button">Run 20-Case Benchmark</button>
+      </div>
+    </header>
+
+    <section class="grid-3">
+      <div class="card" style="margin-bottom:0" id="chartAcc"></div>
+      <div class="card" style="margin-bottom:0" id="chartCost"></div>
+      <div class="card" style="margin-bottom:0" id="chartLat"></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card" style="margin-bottom:0">
+        <h2>Model Leaderboard</h2>
+        <p class="desc" id="runMeta">Select or execute a benchmark run to populate results.</p>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th><th>Accuracy</th><th>Avg Score</th>
+                <th>JSON Valid</th><th>Faithful</th><th>Cost</th><th>p95</th>
+              </tr>
+            </thead>
+            <tbody id="summaryBody">
+              <tr><td colspan="7" class="empty">No runs recorded yet. Click "Run 20-Case Benchmark".</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:0">
+        <h2>CI Regression Gate</h2>
+        <p class="desc">Compare baseline vs candidate model inside any persisted run.</p>
+        <div class="filters">
+          <select id="cmpBase"></select>
+          <span class="mono" style="color:var(--dim)">→</span>
+          <select id="cmpCand"></select>
+        </div>
+        <div class="filters">
+          <input id="cmpDrop" type="number" step="0.01" min="0" max="1" value="0.03" style="width:90px" />
+          <span class="sub">max score drop</span>
+          <button id="cmpBtn" type="button">Evaluate Gate</button>
+        </div>
+        <div id="gateResult" class="gate-box">Run a benchmark, then compare two models (e.g. <span class="mono">frontier-pro</span> → <span class="mono">fast-legacy</span>).</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
+        <div>
+          <h2>Case-by-Case Drilldown</h2>
+          <p class="desc" style="margin-bottom:0">Inspect individual scorer verdicts across categories and models.</p>
+        </div>
+        <div class="filters" style="margin-bottom:0">
+          <select id="fModel"><option value="">All Models</option></select>
+          <select id="fCat"><option value="">All Categories</option></select>
+          <select id="fStatus">
+            <option value="">All Statuses</option>
+            <option value="PASS">PASS</option>
+            <option value="FAIL">FAIL</option>
+          </select>
+        </div>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Case ID</th><th>Category</th><th>Model</th>
+              <th>Status</th><th>Score</th><th>Latency</th><th>Metrics</th>
+            </tr>
+          </thead>
+          <tbody id="caseBody">
+            <tr><td colspan="7" class="empty">No case results loaded.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentRun = null;
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+      }[c]));
+    }
+
+    function renderSvg(containerId, title, models, getter, color, fmt, maxOverride) {
+      const box = $(containerId);
+      if (!models.length) {
+        box.innerHTML = `<h2>${esc(title)}</h2><p class="desc">Awaiting run data...</p>`;
+        return;
+      }
+      const vals = models.map(getter);
+      const peak = maxOverride ?? Math.max(...vals, 0.0001);
+      const rowH = 34, top = 26, h = top + models.length * rowH + 8, barX = 122, maxW = 190;
+      const rows = models.map((m, i) => {
+        const y = top + i * rowH, v = vals[i], w = Math.max(2, (v / peak) * maxW);
+        return `
+          <text x="0" y="${y+15}" fill="#e2e8f0" font-size="11.5" font-family="ui-monospace,monospace">${esc(m.model)}</text>
+          <rect x="${barX}" y="${y+3}" width="${maxW}" height="15" rx="5" fill="#0b1220"/>
+          <rect x="${barX}" y="${y+3}" width="${w.toFixed(1)}" height="15" rx="5" fill="${color}"/>
+          <text x="${barX+maxW+8}" y="${y+15}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${esc(fmt(v))}</text>`;
+      }).join("");
+      box.innerHTML = `<svg viewBox="0 0 400 ${h}" width="100%">
+        <text x="0" y="16" fill="#cbd5e1" font-size="12.5" font-weight="700">${esc(title)}</text>${rows}</svg>`;
+    }
+
+    function renderCases() {
+      if (!currentRun) return;
+      const fm = $("fModel").value, fc = $("fCat").value, fs = $("fStatus").value;
+      const rows = currentRun.cases.filter(c =>
+        (!fm || c.model === fm) &&
+        (!fc || c.category === fc) &&
+        (!fs || (c.passed ? "PASS" : "FAIL") === fs)
+      );
+      if (!rows.length) {
+        $("caseBody").innerHTML = '<tr><td colspan="7" class="empty">No matching cases.</td></tr>';
+        return;
+      }
+      $("caseBody").innerHTML = rows.map(c => `
+        <tr>
+          <td class="mono">${esc(c.case_id)}</td>
+          <td><span class="tag">${esc(c.category)}</span></td>
+          <td class="mono">${esc(c.model)}</td>
+          <td><span class="badge ${c.passed ? "pass" : "fail"}">${c.passed ? "PASS" : "FAIL"}</span></td>
+          <td class="mono">${c.weighted_score.toFixed(3)}</td>
+          <td class="mono">${c.latency_ms.toFixed(1)} ms</td>
+          <td class="mono" style="color:var(--muted);font-size:0.74rem">${esc(c.metrics.map(m => `${m.name}=${m.score.toFixed(2)}`).join("; "))}</td>
+        </tr>`).join("");
+    }
+
+    function renderRun(run) {
+      currentRun = run;
+      const ordered = [...run.models].sort((a, b) => b.avg_score - a.avg_score);
+      $("runMeta").textContent = `${run.run_id} · suite=${run.suite_name} v${run.suite_version} · threshold=${run.pass_threshold}`;
+      renderSvg("chartAcc", "Accuracy (%)", ordered, m => m.accuracy_pct, "#34d399", v => `${v.toFixed(1)}%`, 100);
+      renderSvg("chartCost", "Total Cost (USD)", ordered, m => m.total_cost_usd, "#38bdf8", v => `$${v.toFixed(5)}`);
+      renderSvg("chartLat", "p95 Latency (ms)", ordered, m => m.p95_latency_ms, "#a78bfa", v => `${v.toFixed(1)} ms`);
+
+      $("summaryBody").innerHTML = ordered.map(m => `
+        <tr>
+          <td class="mono"><strong>${esc(m.model)}</strong></td>
+          <td class="mono">${m.accuracy_pct.toFixed(1)}% (${m.passed_cases}/${m.total_cases})</td>
+          <td class="mono">${m.avg_score.toFixed(4)}</td>
+          <td class="mono">${m.json_validity_pct == null ? "n/a" : m.json_validity_pct.toFixed(1) + "%"}</td>
+          <td class="mono">${m.faithfulness_avg == null ? "n/a" : m.faithfulness_avg.toFixed(3)}</td>
+          <td class="mono">$${m.total_cost_usd.toFixed(6)}</td>
+          <td class="mono">${m.p95_latency_ms.toFixed(1)} ms</td>
+        </tr>`).join("");
+
+      const models = ordered.map(m => m.model);
+      const cats = [...new Set(run.cases.map(c => c.category))].sort();
+      $("fModel").innerHTML = '<option value="">All Models</option>' + models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+      $("fCat").innerHTML = '<option value="">All Categories</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      $("cmpBase").innerHTML = models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+      $("cmpCand").innerHTML = models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+      if (models.length > 1) $("cmpCand").value = models[models.length - 1];
+      renderCases();
+    }
+
+    async function loadRuns(selectId) {
+      const res = await fetch("/api/runs");
+      const data = await res.json();
+      const sel = $("runSelect");
+      if (!data.runs.length) {
+        sel.innerHTML = '<option value="">No runs yet</option>';
+        return;
+      }
+      sel.innerHTML = data.runs.map(r => `<option value="${esc(r.run_id)}">${esc(r.run_id)} (${esc(r.suite_name)})</option>`).join("");
+      const target = selectId || data.runs[0].run_id;
+      sel.value = target;
+      const detail = await fetch(`/api/runs/${encodeURIComponent(target)}`);
+      renderRun(await detail.json());
+    }
+
+    async function runBenchmark() {
+      const btn = $("runEvalBtn");
+      btn.disabled = true;
+      btn.textContent = "Running...";
+      try {
+        const res = await fetch("/api/runs/execute", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({models: ["frontier-pro", "balanced-mini", "fast-legacy"]}),
+        });
+        const run = await res.json();
+        await loadRuns(run.run_id);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run 20-Case Benchmark";
+      }
+    }
+
+    async function runGate() {
+      if (!currentRun) return;
+      const qs = new URLSearchParams({
+        baseline: currentRun.run_id,
+        candidate: currentRun.run_id,
+        baseline_model: $("cmpBase").value,
+        candidate_model: $("cmpCand").value,
+        max_drop: $("cmpDrop").value,
+      });
+      const res = await fetch(`/api/compare?${qs.toString()}`);
+      const g = await res.json();
+      const box = $("gateResult");
+      box.className = `gate-box ${g.passed ? "pass" : "fail"}`;
+      const broken = g.newly_broken_case_ids.length
+        ? `<div style="margin-top:6px;font-size:0.75rem;color:#fecaca">Broken: ${g.newly_broken_case_ids.map(esc).join(", ")}</div>`
+        : "";
+      box.innerHTML = `<strong>${g.passed ? "PASS" : "FAIL"}</strong> · ${esc(g.summary)}${broken}`;
+    }
+
+    $("runEvalBtn").addEventListener("click", runBenchmark);
+    $("runSelect").addEventListener("change", async (e) => {
+      if (!e.target.value) return;
+      const r = await fetch(`/api/runs/${encodeURIComponent(e.target.value)}`);
+      renderRun(await r.json());
+    });
+    $("cmpBtn").addEventListener("click", runGate);
+    ["fModel", "fCat", "fStatus"].forEach(id => $(id).addEventListener("change", renderCases));
+
+    loadRuns();
+  </script>
+</body>
+</html>
